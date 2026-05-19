@@ -1,6 +1,7 @@
 from pymavlink import mavutil
 import time
 import link_mavlink
+import scan_receiver
 
 
 class Drone_Controller:
@@ -73,6 +74,7 @@ class Drone_Controller:
 
         print("发送上锁命令")
 
+    # 起飞
     def takeoff(self, alt):
         self.master.mav.command_long_send(
             self.target_system,
@@ -86,9 +88,13 @@ class Drone_Controller:
 
         print("发送起飞命令:", alt)
 
+    # 降落
     def land(self):
         self.change_mode("LAND")
 
+    # ----------------
+    # 移动指令设计
+    # ----------------
     def move_body(self, vx=0, vy=0, vz=0, yaw_rate=0):
         self.master.mav.set_position_target_local_ned_send(
             0,
@@ -107,7 +113,9 @@ class Drone_Controller:
 
     def forward(self, speed=1, duration=1):
         self.move_body(vx=speed)
-        time.sleep(duration)
+        for i in range(duration):
+            time.sleep(1)
+            self.get_drone_data()
         self.stop()
 
     def backward(self, speed=1, duration=1):
@@ -143,4 +151,29 @@ class Drone_Controller:
     def turn_left(self, speed=0.5, duration=1):
         self.move_body(yaw_rate=-speed)
         time.sleep(duration)
+        self.stop()
+
+    def get_front_distance(self):
+        return scan_receiver.get_front_distance()
+
+    def avoid_forward(self, speed=0.5, safe_distance=1.5, duration=10):
+        start_time = time.time()
+
+        while time.time() - start_time < duration:
+            distance = self.get_front_distance()
+
+            if distance is None:
+                print("没有有效前方雷达数据，慢速前进测试")
+                self.move_body(vx=0.2, vy=0, vz=0, yaw_rate=0)
+
+            elif distance < safe_distance:
+                print(f"前方障碍过近：{distance:.2f} m，左移避障")
+                self.move_body(vx=0, vy=-speed, vz=0, yaw_rate=0)
+
+            else:
+                print(f"前方安全：{distance:.2f} m，继续前进")
+                self.move_body(vx=speed, vy=0, vz=0, yaw_rate=0)
+
+            time.sleep(0.2)
+
         self.stop()
